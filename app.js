@@ -77,10 +77,17 @@ const vendName = id => S.vendedores.find(v => v.id === id)?.nombre || "";
 /** Descripción del producto en la nota: la que escribió el administrador; si no, la del catálogo; si no, el código UMB. */
 const descProd = umb => { const g = S.productos.get(umb); return g && g !== umb ? g : (CATALOGO[umb]?.desc || umb); };
 
-/** Ventas que entran en la comisión del mes `ym` para el vendedor `vid` (aún no pagadas). */
+/** Ventas que entran en la comisión hasta el cierre del mes `ym` para el vendedor `vid`: las cobradas en ese mes
+ *  y también las de meses anteriores que todavía no se han pagado (aún no pasaron a status COMISIÓN). */
 function lineasComision(vid, ym) {
-  const ini = monthIni(ym), fin = monthFin(ym);
-  return S.docs.filter(d => d.vendedor_id === vid && d.status === "VALIDADO" && !d.comision_id && d.fecha_pago && d.fecha_pago >= ini && d.fecha_pago <= fin);
+  const fin = monthFin(ym);
+  return S.docs.filter(d => d.vendedor_id === vid && d.status === "VALIDADO" && !d.comision_id && d.fecha_pago && d.fecha_pago <= fin);
+}
+/** De esas ventas, las cobradas antes del mes elegido (atrasadas): resumen para avisarlo. */
+function atrasadasComision(lineas, ym) {
+  const ini = monthIni(ym), at = lineas.filter(d => d.fecha_pago < ini);
+  if (!at.length) return null;
+  return { n: at.length, desde: at.map(d => d.fecha_pago).sort()[0], usd: round2(at.filter(d => mon(d) === "USD").reduce((a, d) => a + num(d.monto), 0)), bs: round2(at.filter(d => mon(d) === "BS").reduce((a, d) => a + num(d.monto), 0)) };
 }
 /** Mismo cálculo que la función pagar_comision de la base de datos. */
 function calcComision(lineas, tasa) {
@@ -124,7 +131,7 @@ function calcHTML(c, ym) {
   return `<div class="calc">
     <span>Ventas cobradas en USD (${c.n} ${c.n === 1 ? "línea" : "líneas"})</span><span class="num">${money(c.usd, "USD")}</span>
     ${c.bs ? `<span>Ventas cobradas en Bs. (${money(c.bs, "BS")}) ÷ tasa ${c.tasa ? nf4.format(c.tasa) : "—"}</span><span class="num">${c.tasa ? money(c.bs / c.tasa, "USD") : "Falta la tasa"}</span>` : ""}
-    <span><b>Total cobrado en el mes (base)</b></span><span class="num">${c.base == null ? "—" : money(c.base, "USD")}</span>
+    <span><b>Total cobrado hasta el cierre de ${monthName(ym)} (base)</b></span><span class="num">${c.base == null ? "—" : money(c.base, "USD")}</span>
     <span>Comisión ${PCT}%</span><span class="num">${c.comUsd == null ? "—" : money(c.comUsd, "USD")}</span>
     <span>Tasa BCV del ${fdate(ft)}</span><span class="num">${c.tasa ? "Bs. " + nf4.format(c.tasa) + " por USD" : `<span class="red">Pendiente</span>`}</span>
     <span class="total">Comisión a pagar en bolívares</span><span class="num total">${c.comBs == null ? `<span class="red">Falta la tasa</span>` : money(c.comBs, "BS")}</span>
@@ -652,6 +659,11 @@ function renderClientes() {
     </tbody></table><p class="muted" style="font-size:.8rem">${lista.length} ${lista.length === 1 ? "cliente" : "clientes"}. Los totales suman todos los despachos del cliente, en USD y en Bs. por separado.</p>` : empty("Ningún cliente con estos filtros.");
 }
 
+function atrasHTML(lineas, ym) {
+  const a = atrasadasComision(lineas, ym); if (!a) return "";
+  const m = [a.usd ? money(a.usd, "USD") : "", a.bs ? money(a.bs, "BS") : ""].filter(Boolean).join(" + ");
+  return `<div class="msg info" style="margin:0 0 10px">Incluye <b>${a.n} ${a.n === 1 ? "venta cobrada" : "ventas cobradas"} antes de ${monthName(ym)}</b> (desde el ${fdate(a.desde)}, ${m}) que todavía no se habían pagado. Se pagan junto con este mes.</div>`;
+}
 let tasaManual = false;
 function renderComisiones() {
   $("#cPct").textContent = PCT + "%";
@@ -689,12 +701,12 @@ function renderComisiones() {
         ${lineas.length ? `<button class="btn primary" data-pagarcom="${vid}" ${c.comBs == null ? "disabled title='Indique la tasa BCV'" : ""}>Registrar pago de comisión</button>` : pagadas.length ? `<span class="chip COMISION">COMISIÓN PAGADA</span>` : ""}</header>
       <p class="muted" style="margin:0;font-size:.85rem">${cierreTxt(ym)}</p>
       <div><h3>Acumulado día a día (en USD)</h3><div class="tbl">${diarioHTML(vid, ym)}</div></div>
-      ${lineas.length ? `<div><h3>Comisión a pagar</h3>${calcHTML(c, ym)}</div>` : ""}
+      ${lineas.length ? `<div><h3>Comisión a pagar</h3>${atrasHTML(lineas, ym)}${calcHTML(c, ym)}</div>` : ""}
       ${pagadas.map(p => `<div class="msg ok">Pagado el ${fdate(p.pagado_en)}: ${money(p.comision_bs, "BS")} (${money(p.comision_usd, "USD")} × ${nf4.format(p.tasa_bcv)}) por ${p.lineas} ventas cobradas${p.referencia_pago ? ` · Ref. ${esc(p.referencia_pago)}` : ""}.</div>`).join("")}
       ${lineas.length ? `<div class="tbl">${tablaDespachos(lineas, null, "")}</div>` : ""}
     </div>`;
   }).filter(Boolean);
-  $("#cVendedores").innerHTML = cards.length ? cards.join("") : `<div class="card">${empty(`Ningún vendedor tiene ventas cobradas pendientes de comisión en ${monthName(ym)}.`)}</div>`;
+  $("#cVendedores").innerHTML = cards.length ? cards.join("") : `<div class="card">${empty(`Ningún vendedor tiene ventas cobradas pendientes de comisión hasta ${monthName(ym)}.`)}</div>`;
 
   const hist = [...S.comisiones].sort((a, b) => b.mes.localeCompare(a.mes) || b.creado_en.localeCompare(a.creado_en));
   $("#cPagadas").innerHTML = hist.length ? `<table><thead><tr><th>Mes cobrado</th><th>Vendedor</th><th class="n">Ventas</th><th class="n">Base USD</th><th class="n">${PCT}% USD</th><th class="n">Tasa BCV</th><th class="n">Pagado Bs.</th><th>Pagado el</th><th>Referencia</th><th></th></tr></thead><tbody>
@@ -725,12 +737,12 @@ $("#cPdf").addEventListener("click", () => {
     });
   });
   if (!resumen.length) return toast(`No hay comisiones de ${monthName(ym)} para descargar.`);
-  const kpis = [{ moneda: "USD", items: [{ lbl: "Total cobrado en el mes (base)", val: money(totBase, "USD") }, { lbl: `Comisión ${PCT}%`, val: money(totCom, "USD"), cls: "ok" }] },
+  const kpis = [{ moneda: "USD", items: [{ lbl: "Total cobrado (base)", val: money(totBase, "USD") }, { lbl: `Comisión ${PCT}%`, val: money(totCom, "USD"), cls: "ok" }] },
     { moneda: "BS", items: [{ lbl: "Comisión total en bolívares", val: sinTasa ? "Falta la tasa BCV" : money(totBs, "BS"), cls: "ok" }, { lbl: `Tasa BCV del ${fdate(fechaTasa(ym))}`, val: tasa ? "Bs. " + nf4.format(tasa) : "—" }] }];
   const html = Documentos.reporteHTML({
-    titulo: `Comisiones de vendedores · ${monthName(ym)}`, periodo: `Ventas cobradas del ${fdate(ini)} al ${fdate(monthFin(ym))}`, usuario: S.perfil.nombre, kpis,
+    titulo: `Comisiones de vendedores · ${monthName(ym)}`, periodo: `Ventas cobradas hasta el ${fdate(monthFin(ym))} (incluye meses anteriores aún no pagados)`, usuario: S.perfil.nombre, kpis,
     tablas: [{ titulo: "Resumen por vendedor", columnas: [{ t: "Vendedor" }, { t: "Ventas", n: true }, { t: "Base USD", n: true }, { t: `Comisión ${PCT}% USD`, n: true }, { t: "Tasa BCV", n: true }, { t: "Comisión Bs.", n: true }, { t: "Estado" }], filas: resumen, pie: null }, ...detalle],
-    nota: `La comisión es el ${PCT}% de las ventas cobradas dentro del mes (status VALIDADO con fecha de pago en el mes). Se calcula en USD y se paga en bolívares a la tasa BCV indicada.${hayPend ? " Las filas «Por pagar» aún no tienen el pago registrado." : ""}`
+    nota: `La comisión es el ${PCT}% de las ventas cobradas hasta el cierre del mes (status VALIDADO con fecha de pago en el mes o en meses anteriores que aún no se habían pagado). Se calcula en USD y se paga en bolívares a la tasa BCV indicada.${hayPend ? " Las filas «Por pagar» aún no tienen el pago registrado." : ""}`
   });
   Documentos.abrir(html, { titulo: `Comisiones · ${monthName(ym)}`, archivo: `Comisiones ${ym}.pdf` });
   logEvento("exportacion", { formato: "pdf", tipo: "comisiones", mes: ym, registros: resumen.length });
@@ -802,7 +814,7 @@ function renderMisVentas() {
   $("#mvCierre").innerHTML = cierreTxt(ym);
   $("#mvDiario").innerHTML = diarioHTML(vid, ym);
   $("#mvCalc").innerHTML = (pagada.length ? pagada.map(p => `<div class="msg ok" style="margin-bottom:10px">Comisión de ${monthName(ym)} pagada el ${fdate(p.pagado_en)}: <b>${money(p.comision_bs, "BS")}</b> (${money(p.comision_usd, "USD")} a tasa BCV ${nf4.format(p.tasa_bcv)}).</div>`).join("") : "")
-    + (porPagar.length ? calcHTML(c, ym) + `<p class="muted" style="font-size:.8rem;margin:10px 0 0">El monto en bolívares se calcula con la tasa BCV del ${fdate(fechaTasa(ym))}${tasaDeMes(ym) ? "" : ", que aún no está registrada"}.</p>` : (pagada.length ? "" : empty("No hay ventas cobradas pendientes de comisión en este mes.")));
+    + (porPagar.length ? atrasHTML(porPagar, ym) + calcHTML(c, ym) + `<p class="muted" style="font-size:.8rem;margin:10px 0 0">El monto en bolívares se calcula con la tasa BCV del ${fdate(fechaTasa(ym))}${tasaDeMes(ym) ? "" : ", que aún no está registrada"}.</p>` : (pagada.length ? "" : empty("No hay ventas cobradas pendientes de comisión hasta este mes.")));
   $("#mvCobradas").innerHTML = tablaDespachos(cobradas, null, "No cobró ventas en este mes.");
   $("#mvVentas").innerHTML = tablaDespachos(vendidas, null, "No hay ventas despachadas en este mes.");
   $("#mvPend").innerHTML = tablaDespachos(pend, null, "No tiene ventas pendientes por cobrar.");
