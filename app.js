@@ -691,7 +691,7 @@ function renderComisiones() {
 
   const vids = new Set([...S.vendedores.filter(v => v.activo).map(v => v.id), ...S.docs.filter(d => d.vendedor_id).map(d => d.vendedor_id)]);
   const cards = [...vids].map(vid => {
-    const lineas = lineasComision(vid, ym).sort((a, b) => a.fecha_pago.localeCompare(b.fecha_pago));
+    const lineas = lineasComision(vid, ym).sort((a, b) => a.fecha.localeCompare(b.fecha) || a.fecha_pago.localeCompare(b.fecha_pago) || String(a.nota).localeCompare(String(b.nota)));
     const pagadas = S.comisiones.filter(c => c.vendedor_id === vid && c.mes === monthIni(ym));
     const movio = S.docs.some(d => d.vendedor_id === vid && ((d.fecha >= monthIni(ym) && d.fecha <= monthFin(ym)) || (d.fecha_pago >= monthIni(ym) && d.fecha_pago <= monthFin(ym))));
     if (!lineas.length && !pagadas.length && !movio) return "";
@@ -719,8 +719,8 @@ $("#cPdf").addEventListener("click", () => {
   const ym = $("#cMes").value || today().slice(0, 7), tasa = num($("#cTasa").value), ini = monthIni(ym);
   const vids = new Set([...S.vendedores.map(v => v.id), ...S.docs.filter(d => d.vendedor_id).map(d => d.vendedor_id)]);
   const resumen = [], detalle = []; let totBase = 0, totCom = 0, totBs = 0, hayPend = false, sinTasa = false;
-  const detTabla = (titulo, rows) => ({ titulo, columnas: [{ t: "Cobrado el" }, { t: "Despachado" }, { t: "Cliente" }, { t: "N° nota" }, { t: "Monto", n: true }],
-    filas: rows.sort((a, b) => (a.fecha_pago || "").localeCompare(b.fecha_pago || "")).map(d => [fdate(d.fecha_pago), fdate(d.fecha), esc(d.cliente), esc(d.nota), `${mon(d) === "BS" ? "Bs." : "USD"} ${nf.format(d.monto)}`]), pie: null });
+  const detTabla = (titulo, rows) => ({ titulo, columnas: [{ t: "Despachado" }, { t: "Cobrado el" }, { t: "Cliente" }, { t: "N° nota" }, { t: "Monto", n: true }],
+    filas: rows.sort((a, b) => (a.fecha || "").localeCompare(b.fecha || "") || (a.fecha_pago || "").localeCompare(b.fecha_pago || "")).map(d => [fdate(d.fecha), fdate(d.fecha_pago), esc(d.cliente), esc(d.nota), `${mon(d) === "BS" ? "Bs." : "USD"} ${nf.format(d.monto)}`]), pie: null });
   [...vids].forEach(vid => {
     const lineas = lineasComision(vid, ym), pagadas = S.comisiones.filter(c => c.vendedor_id === vid && c.mes === ini);
     if (lineas.length) {
