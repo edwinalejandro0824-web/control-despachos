@@ -184,3 +184,10 @@ dialog.doc-dlg[open] { display: flex; flex-direction: column }
   .legend { margin-left: 0 }
   h1 small { display: none }
 }
+
+/* Pestañas dentro de la tarjeta de comisiones */
+.stabs { display: flex; gap: 6px; flex-wrap: wrap; border-bottom: 1px solid var(--line, #d9dee8); margin: 4px 0 0 }
+.stabs button { background: none; border: 0; border-bottom: 3px solid transparent; padding: 8px 12px; font: 600 .86rem var(--f-body); color: var(--muted, #5b6577); cursor: pointer }
+.stabs button[aria-selected="true"] { color: var(--ink, #14213d); border-bottom-color: var(--link, #1f4fd8) }
+.stabs .cnt { display: inline-block; min-width: 20px; padding: 1px 6px; border-radius: 10px; background: var(--brand-soft, #e5ecfb); color: var(--link, #1f4fd8); font-size: .72rem; text-align: center }
+.stabs .cnt.alert { background: #b8232b; color: #fff }

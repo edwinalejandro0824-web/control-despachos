@@ -83,11 +83,12 @@ function lineasComision(vid, ym) {
   const fin = monthFin(ym);
   return S.docs.filter(d => d.vendedor_id === vid && d.status === "VALIDADO" && !d.comision_id && d.fecha_pago && d.fecha_pago <= fin);
 }
-/** De esas ventas, las cobradas antes del mes elegido (atrasadas): resumen para avisarlo. */
+/** De esas ventas, las despachadas en meses anteriores al elegido (cobradas ahora o antes, sin comisión pagada). */
+const ordenDespacho = (a, b) => a.fecha.localeCompare(b.fecha) || (a.fecha_pago || "").localeCompare(b.fecha_pago || "") || String(a.nota).localeCompare(String(b.nota));
 function atrasadasComision(lineas, ym) {
-  const ini = monthIni(ym), at = lineas.filter(d => d.fecha_pago < ini);
+  const ini = monthIni(ym), at = lineas.filter(d => d.fecha < ini);
   if (!at.length) return null;
-  return { n: at.length, desde: at.map(d => d.fecha_pago).sort()[0], usd: round2(at.filter(d => mon(d) === "USD").reduce((a, d) => a + num(d.monto), 0)), bs: round2(at.filter(d => mon(d) === "BS").reduce((a, d) => a + num(d.monto), 0)) };
+  return { n: at.length, desde: at.map(d => d.fecha).sort()[0], usd: round2(at.filter(d => mon(d) === "USD").reduce((a, d) => a + num(d.monto), 0)), bs: round2(at.filter(d => mon(d) === "BS").reduce((a, d) => a + num(d.monto), 0)) };
 }
 /** Mismo cálculo que la función pagar_comision de la base de datos. */
 function calcComision(lineas, tasa) {
@@ -662,7 +663,7 @@ function renderClientes() {
 function atrasHTML(lineas, ym) {
   const a = atrasadasComision(lineas, ym); if (!a) return "";
   const m = [a.usd ? money(a.usd, "USD") : "", a.bs ? money(a.bs, "BS") : ""].filter(Boolean).join(" + ");
-  return `<div class="msg info" style="margin:0 0 10px">Incluye <b>${a.n} ${a.n === 1 ? "venta cobrada" : "ventas cobradas"} antes de ${monthName(ym)}</b> (desde el ${fdate(a.desde)}, ${m}) que todavía no se habían pagado. Se pagan junto con este mes.</div>`;
+  return `<div class="msg info" style="margin:0 0 10px">Incluye <b>${a.n} ${a.n === 1 ? "venta despachada" : "ventas despachadas"} en meses anteriores a ${monthName(ym)}</b> (desde el ${fdate(a.desde)}, ${m}) que ya se cobraron y no se les había pagado la comisión. Están en la pestaña «Cobradas de otros meses» y se pagan junto con este mes.</div>`;
 }
 let tasaManual = false;
 function renderComisiones() {
@@ -691,7 +692,9 @@ function renderComisiones() {
 
   const vids = new Set([...S.vendedores.filter(v => v.activo).map(v => v.id), ...S.docs.filter(d => d.vendedor_id).map(d => d.vendedor_id)]);
   const cards = [...vids].map(vid => {
-    const lineas = lineasComision(vid, ym).sort((a, b) => a.fecha.localeCompare(b.fecha) || a.fecha_pago.localeCompare(b.fecha_pago) || String(a.nota).localeCompare(String(b.nota)));
+    const lineas = lineasComision(vid, ym).sort(ordenDespacho), ini0 = monthIni(ym);
+    const delMes = lineas.filter(d => d.fecha >= ini0), otros = lineas.filter(d => d.fecha < ini0);
+    const pest = S.cTab?.[vid] === "otros" && otros.length ? "otros" : S.cTab?.[vid] === "mes" ? "mes" : (!delMes.length && otros.length ? "otros" : "mes");
     const pagadas = S.comisiones.filter(c => c.vendedor_id === vid && c.mes === monthIni(ym));
     const movio = S.docs.some(d => d.vendedor_id === vid && ((d.fecha >= monthIni(ym) && d.fecha <= monthFin(ym)) || (d.fecha_pago >= monthIni(ym) && d.fecha_pago <= monthFin(ym))));
     if (!lineas.length && !pagadas.length && !movio) return "";
@@ -703,7 +706,11 @@ function renderComisiones() {
       <div><h3>Acumulado día a día (en USD)</h3><div class="tbl">${diarioHTML(vid, ym)}</div></div>
       ${lineas.length ? `<div><h3>Comisión a pagar</h3>${atrasHTML(lineas, ym)}${calcHTML(c, ym)}</div>` : ""}
       ${pagadas.map(p => `<div class="msg ok">Pagado el ${fdate(p.pagado_en)}: ${money(p.comision_bs, "BS")} (${money(p.comision_usd, "USD")} × ${nf4.format(p.tasa_bcv)}) por ${p.lineas} ventas cobradas${p.referencia_pago ? ` · Ref. ${esc(p.referencia_pago)}` : ""}.</div>`).join("")}
-      ${lineas.length ? `<div class="tbl">${tablaDespachos(lineas, null, "")}</div>` : ""}
+      ${lineas.length ? `<div class="stabs" role="tablist">
+          <button type="button" role="tab" aria-selected="${pest === "mes"}" data-ctab="mes" data-vid="${vid}">Despachos de ${monthName(ym)} <span class="cnt">${delMes.length}</span></button>
+          <button type="button" role="tab" aria-selected="${pest === "otros"}" data-ctab="otros" data-vid="${vid}">Cobradas de otros meses <span class="cnt ${otros.length ? "alert" : ""}">${otros.length}</span></button>
+        </div>
+        <div class="tbl">${pest === "otros" ? tablaDespachos(otros, null, "No hay ventas de meses anteriores cobradas pendientes de comisión.") : tablaDespachos(delMes, null, `No hay despachos de ${monthName(ym)} cobrados todavía.`)}</div>` : ""}
     </div>`;
   }).filter(Boolean);
   $("#cVendedores").innerHTML = cards.length ? cards.join("") : `<div class="card">${empty(`Ningún vendedor tiene ventas cobradas pendientes de comisión hasta ${monthName(ym)}.`)}</div>`;
@@ -727,7 +734,9 @@ $("#cPdf").addEventListener("click", () => {
       const c = calcComision(lineas, tasa); hayPend = true;
       if (c.comBs == null) sinTasa = true; else { totBase += c.base; totCom += c.comUsd; totBs += c.comBs; }
       resumen.push([esc(vendName(vid)), c.n, c.base == null ? "—" : nf.format(c.base), c.comUsd == null ? "—" : nf.format(c.comUsd), c.tasa ? nf4.format(c.tasa) : "—", c.comBs == null ? "Falta la tasa" : nf.format(c.comBs), "Por pagar"]);
-      detalle.push(detTabla(`${vendName(vid)} · ventas cobradas (por pagar)`, [...lineas]));
+      const delMes = lineas.filter(d => d.fecha >= ini), otros = lineas.filter(d => d.fecha < ini);
+      if (delMes.length) detalle.push(detTabla(`${vendName(vid)} · despachos de ${monthName(ym)} cobrados (por pagar)`, delMes));
+      if (otros.length) detalle.push(detTabla(`${vendName(vid)} · despachados en meses anteriores y cobrados (por pagar)`, otros));
     }
     pagadas.forEach(p => {
       totBase += num(p.base_usd); totCom += num(p.comision_usd); totBs += num(p.comision_bs);
@@ -1396,6 +1405,7 @@ document.addEventListener("click", async e => {
   if (t.dataset.edit) openEdit(t.dataset.edit);
   if (t.dataset.nota) { const d = S.byId.get(t.dataset.nota); if (d) { const reg = notaGuardada(d); if (reg?.contenido) mostrarNota(reg.contenido, reg); else abrirNota(lineasDeNota(d), false); } }
   if (t.dataset.pagarcom) abrirPagoComision(t.dataset.pagarcom);
+  if (t.dataset.ctab) { (S.cTab ||= {})[t.dataset.vid] = t.dataset.ctab; renderComisiones(); }
   if (t.dataset.anular) { const p = S.comisiones.find(c => c.id === t.dataset.anular); anularId = p.id; $("#anSub").textContent = `${vendName(p.vendedor_id)} · ${monthName(p.mes.slice(0, 7))} · ${money(p.comision_bs, "BS")}`; $("#anMotivo").value = ""; $("#anMsg").hidden = true; $("#dlgAnular").showModal(); }
   if (t.dataset.del) {
     const d = S.byId.get(t.dataset.del);
