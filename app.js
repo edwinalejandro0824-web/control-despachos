@@ -7,6 +7,10 @@ const SIN_COBRO = ["REPOSICION", "OBSEQUIO", "DEGUSTACION"];
 const RESPONSABLES = ["CHOCOTENTACION","TIENDAS","DEGUSTACION","OBSEQUIO","REPOSICION","VENDEDOR"];
 const STATUS = ["DESPACHADO","VALIDADO","COMISION"];
 const STATUS_TXT = { DESPACHADO: "DESPACHADO", VALIDADO: "VALIDADO", COMISION: "COMISIÓN" };
+/** Lo que se muestra como status: venta de vendedor ya cobrada al cliente = COMISIÓN POR PAGAR; con la comisión registrada = COMISIÓN PAGADA. */
+const statusVista = d => d.status === "COMISION" ? { cls: "COMISION", txt: "COMISIÓN PAGADA" }
+  : d.status === "VALIDADO" && d.responsable === "VENDEDOR" && d.vendedor_id ? { cls: "COMPEND", txt: "COMISIÓN POR PAGAR" }
+  : { cls: d.status, txt: STATUS_TXT[d.status] || d.status };
 const COND_TXT = { CONTADO: "Contado", CREDITO: "Crédito 7 días" };
 const MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 const DIAS = ["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
@@ -516,7 +520,7 @@ function filaDespacho(d, acciones) {
   return `<tr class="${isVencido(d) ? "vencido" : ""}">
     <td class="num" style="text-align:left">${fdate(d.fecha)}</td><td>${esc(d.cliente)}</td><td class="n">${qf.format(d.cantidad)}</td>
     <td><span class="code">${esc(d.umb)}</span></td><td class="n">${nf4.format(d.precio)}</td><td>${curTag(mon(d))}</td><td class="n">${moneyHTML(d.monto, mon(d))}${d.iva ? `<span class="sub">+ IVA ${IVA_PCT}%: ${nf.format(ivaOf(d))}</span>` : ""}</td>
-    <td><span class="chip ${esc(d.status)}">${STATUS_TXT[d.status] || esc(d.status)}</span></td>
+    <td>${(v => `<span class="chip ${v.cls}">${esc(v.txt)}</span>`)(statusVista(d))}</td>
     <td class="num" style="text-align:left">${fdate(d.fecha_pago) || "—"}</td><td class="num" style="text-align:left">${esc(d.referencia) || "—"}</td>
     <td><span class="code">${esc(d.nota)}</span></td><td>${esc(d.responsable)}${d.vendedor_id ? `<span class="sub">${esc(vendName(d.vendedor_id))}</span>` : ""}</td>
     <td>${esc(d.observacion)}</td><td>${COND_TXT[condOf(d)]}</td>
@@ -1457,13 +1461,13 @@ $("#rPdf").addEventListener("click", () => {
   if ($("#rDetalle").checked) tablas.push({
     titulo: `Detalle de despachos (${rows.length})`,
     columnas: [{ t: "Fecha" }, { t: "Cliente" }, { t: "Cant.", n: true }, { t: "UMB" }, { t: "Precio", n: true }, { t: "Monto", n: true }, { t: "Status" }, { t: "N° nota" }, { t: "Responsable" }],
-    filas: rows.map(d => [fdate(d.fecha), esc(d.cliente), qf.format(d.cantidad), esc(d.umb), nf4.format(d.precio), `${mon(d) === "BS" ? "Bs." : "USD"} ${nf.format(d.monto)}`, STATUS_TXT[d.status] || esc(d.status), esc(d.nota), esc(d.responsable === "VENDEDOR" && d.vendedor_id ? "VENDEDOR · " + vendName(d.vendedor_id) : d.responsable)]),
+    filas: rows.map(d => [fdate(d.fecha), esc(d.cliente), qf.format(d.cantidad), esc(d.umb), nf4.format(d.precio), `${mon(d) === "BS" ? "Bs." : "USD"} ${nf.format(d.monto)}`, esc(statusVista(d).txt), esc(d.nota), esc(d.responsable === "VENDEDOR" && d.vendedor_id ? "VENDEDOR · " + vendName(d.vendedor_id) : d.responsable)]),
     pie: ["Total", "", "", "", "", [sumM(rows, "USD") ? money(sumM(rows, "USD"), "USD") : "", sumM(rows, "BS") ? money(sumM(rows, "BS"), "BS") : ""].filter(Boolean).join("<br>"), "", "", ""]
   });
   const html = Documentos.reporteHTML({
     titulo: `Reporte ${tipo} de despachos y cobranzas`, periodo: periodLabel().replace(/^Reporte \w+ · /, ""), usuario: S.perfil.nombre, kpis,
     pares: [[tablaGrupo("Por responsable", d => d.responsable === "VENDEDOR" && d.vendedor_id ? `VENDEDOR · ${vendName(d.vendedor_id)}` : d.responsable, "Responsable"),
-             tablaGrupo("Por status", d => STATUS_TXT[d.status] || d.status, "Status")],
+             tablaGrupo("Por status", d => statusVista(d).txt, "Status")],
             [tablaGrupo("Por condición de pago", d => COND_TXT[condOf(d)], "Condición"), tablaGrupo("Por UMB", d => d.umb, "UMB", true)]],
     tablas, nota: "Los montos en USD y en Bs. (tasa BCV) se muestran por separado y no se suman entre sí. Vencido: despachos sin cobrar cuyo plazo de pago ya pasó."
   });

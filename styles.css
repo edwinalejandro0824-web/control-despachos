@@ -112,6 +112,7 @@ tr.vencido td:first-child { box-shadow: inset 3px 0 0 #b8232b }
 .chip { display: inline-block; font: 700 .68rem var(--f-body); letter-spacing: .04em; padding: 2px 8px; border-radius: 4px; white-space: nowrap }
 .chip.DESPACHADO { background: var(--warn-soft); color: var(--warn) }
 .chip.VALIDADO { background: var(--ok-soft); color: var(--ok) }
+.chip.COMPEND { background: #fff3d6; color: #8a5a00 }
 .chip.COMISION { background: var(--brand-soft); color: var(--link) }
 .chip.VENCIDO { background: #b8232b; color: #fff }
 .chip.PORVENCER { background: var(--warn-soft); color: var(--warn) }
