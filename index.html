@@ -236,12 +236,12 @@
     <section role="tabpanel" id="p-comisiones" hidden>
       <div>
         <h2>Comisiones de vendedores</h2>
-        <p class="lead">La comisión es el <b id="cPct"></b> de las ventas del vendedor <b>cobradas hasta el último día del mes elegido</b>: las de ese mes y también las de meses anteriores que todavía no se han pagado (status VALIDADO con fecha de pago en ese período; el cierre es el último día, sea 28, 29, 30 o 31). Así, al escoger noviembre ves y pagas de una vez lo pendiente de agosto, septiembre y octubre. Se calcula en USD y se paga el mes siguiente, en bolívares, a la tasa BCV del día 30 (en febrero, la del último día). La tasa se toma del BCV automáticamente cada día. Al registrar el pago, esas ventas pasan a status COMISIÓN y no se vuelven a contar.</p>
+        <p class="lead">La comisión es el <b id="cPct"></b> de las ventas del vendedor <b>cobradas hasta el último día del mes elegido</b>: las de ese mes y también las de meses anteriores que todavía no se han pagado (status VALIDADO con fecha de pago en ese período; el cierre es el último día, sea 28, 29, 30 o 31). Así, al escoger noviembre ves y pagas de una vez lo pendiente de agosto, septiembre y octubre. Se calcula en USD y se paga el mes siguiente, en bolívares, a la tasa BCV del día en que se paga (hoy). La tasa se toma del BCV automáticamente cada día. Al registrar el pago, esas ventas pasan a status COMISIÓN y no se vuelven a contar.</p>
       </div>
       <div class="kgrid" id="cTasaHoy"></div>
       <div class="card filters">
         <label class="f">Mes cobrado<input type="month" id="cMes"></label>
-        <label class="f" style="flex:0 1 280px"><span>Tasa BCV del <span id="cFechaTasaTxt"></span> (Bs. por USD) <span class="req">*</span></span><input type="number" step="0.0001" min="0" id="cTasa" inputmode="decimal"></label>
+        <label class="f" style="flex:0 1 280px"><span>Tasa BCV del día de pago <span id="cFechaTasaTxt"></span> (Bs. por USD) <span class="req">*</span></span><input type="number" step="0.0001" min="0" id="cTasa" inputmode="decimal"></label>
         <button class="btn" type="button" id="cGuardarTasa">Guardar tasa</button>
         <button class="btn primary" type="button" id="cPdf">Descargar PDF</button>
         <span class="muted" id="cTasaInfo" style="font-size:.8rem;flex:1 1 260px"></span>

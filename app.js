@@ -58,7 +58,8 @@ const empty = m => `<div class="empty">${m}</div>`;
 const monthIni = ym => `${ym}-01`;
 const monthFin = ym => { const [y, m] = ym.split("-").map(Number); return isoOf(new Date(y, m, 0)); };
 const monthName = ym => { const [y, m] = ym.split("-").map(Number); return `${MESES[m - 1]} ${y}`; };
-const fechaTasa = ym => { const fin = monthFin(ym); return +fin.slice(8) >= DIA_TASA ? `${ym}-${pad(DIA_TASA)}` : fin; };
+/** La comisión se paga a la tasa BCV del día en que se paga (hoy), no a la del cierre del mes. */
+const fechaTasa = () => today();
 
 /* ====================== Estado ====================== */
 const sb = supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY);
@@ -109,7 +110,7 @@ function cierreTxt(ym) {
   const fin = monthFin(ym), dias = +fin.slice(8), hoy = today();
   const falta = diffDays(fin, hoy);
   const estado = hoy > fin ? "cerrado" : hoy.slice(0, 7) !== ym ? "por iniciar" : falta === 0 ? "cierra hoy" : `faltan ${falta} ${falta === 1 ? "día" : "días"}`;
-  return `Cierre del mes: <b>${fdate(fin)}</b> (mes de ${dias} días · ${estado}) · Tasa BCV para pagar: la del ${fdate(fechaTasa(ym))}`;
+  return `Cierre del mes: <b>${fdate(fin)}</b> (mes de ${dias} días · ${estado}) · Tasa BCV: la del día de pago (${fdate(fechaTasa(ym))})`;
 }
 /** Acumulado día a día del vendedor en el mes: lo vendido (por fecha de despacho) y lo cobrado (por fecha de pago). */
 function diarioHTML(vid, ym) {
@@ -129,7 +130,7 @@ function diarioHTML(vid, ym) {
   return `<table><thead><tr><th>Día</th><th class="n">Vendido USD</th>${hayBs ? `<th class="n">Vendido Bs.</th>` : ""}<th class="n">Cobrado USD</th>${hayBs ? `<th class="n">Cobrado Bs.</th>` : ""}<th class="n">Cobrado acumulado USD</th><th class="n">Comisión ${PCT}% acumulada USD</th></tr></thead>
     <tbody>${filas.join("")}</tbody>
     <tfoot><tr><td>Total al ${fdate(hasta)}</td><td class="n">${nf.format(vU)}</td>${hayBs ? `<td class="n">${nf.format(vB)}</td>` : ""}<td class="n">${nf.format(acU)}</td>${hayBs ? `<td class="n">${nf.format(acB)}</td>` : ""}<td class="n">${nf.format(acU)}</td><td class="n">${nf.format(round2(acU * PCT / 100))}</td></tr></tfoot></table>
-    ${hayBs ? `<p class="muted" style="font-size:.78rem;margin:8px 0 0">Los cobros en Bs. se pasan a USD con la tasa BCV del ${fdate(fechaTasa(ym))} al calcular la comisión final.</p>` : ""}`;
+    ${hayBs ? `<p class="muted" style="font-size:.78rem;margin:8px 0 0">Los cobros en Bs. se pasan a USD con la tasa BCV del día de pago (${fdate(fechaTasa(ym))}) al calcular la comisión final.</p>` : ""}`;
 }
 function calcHTML(c, ym) {
   const ft = fechaTasa(ym);
@@ -138,7 +139,7 @@ function calcHTML(c, ym) {
     ${c.bs ? `<span>Ventas cobradas en Bs. (${money(c.bs, "BS")}) ÷ tasa ${c.tasa ? nf4.format(c.tasa) : "—"}</span><span class="num">${c.tasa ? money(c.bs / c.tasa, "USD") : "Falta la tasa"}</span>` : ""}
     <span><b>Total cobrado hasta el cierre de ${monthName(ym)} (base)</b></span><span class="num">${c.base == null ? "—" : money(c.base, "USD")}</span>
     <span>Comisión ${PCT}%</span><span class="num">${c.comUsd == null ? "—" : money(c.comUsd, "USD")}</span>
-    <span>Tasa BCV del ${fdate(ft)}</span><span class="num">${c.tasa ? "Bs. " + nf4.format(c.tasa) + " por USD" : `<span class="red">Pendiente</span>`}</span>
+    <span>Tasa BCV del día de pago (${fdate(ft)})</span><span class="num">${c.tasa ? "Bs. " + nf4.format(c.tasa) + " por USD" : `<span class="red">Pendiente</span>`}</span>
     <span class="total">Comisión a pagar en bolívares</span><span class="num total">${c.comBs == null ? `<span class="red">Falta la tasa</span>` : money(c.comBs, "BS")}</span>
   </div>`;
 }
@@ -605,13 +606,12 @@ function renderCobranza() {
 }
 
 /* ====================== Comisiones (administrador) ====================== */
-/** Tasa para pagar la comisión del mes: la del día 30 (último día en febrero). La base de datos guarda
- *  la tasa BCV cada día de forma automática; si ese día no hubo tasa nueva (fin de semana) vale la vigente.
- *  Antes del día 30 se muestra la tasa vigente como provisional. */
+/** Tasa para pagar la comisión: la del día de pago (hoy). La base de datos guarda la tasa BCV cada día de forma
+ *  automática; si hoy no hubo tasa nueva (fin de semana o feriado) vale la última vigente. */
 function tasaComision(ym) {
   const ft = fechaTasa(ym), f = [...S.tasas.keys()].filter(x => x <= ft).sort().at(-1);
-  if (!f || f < monthIni(ym)) return null;
-  return { tasa: S.tasas.get(f), fecha: f, provisional: today() < ft };
+  if (!f) return null;
+  return { tasa: S.tasas.get(f), fecha: f, provisional: false };
 }
 function tasaDeMes(ym) { return tasaComision(ym)?.tasa ?? null; }
 function tasaHoyHTML(ym) {
@@ -621,7 +621,7 @@ function tasaHoyHTML(ym) {
       <span class="sub">${ult ? `Vigente desde el ${fdate(ult)} · se actualiza automáticamente cada día` : "Aún no se ha recibido la tasa del BCV"}</span></div>
     <div class="kpi ${tp && !tp.provisional ? "k-ok" : "k-pend"}"><span class="lbl">Tasa para pagar la comisión de ${monthName(ym)}</span>
       <span class="val">${tp ? "Bs. " + nf4.format(tp.tasa) : "—"}</span>
-      <span class="sub">${!tp ? `Se toma la tasa BCV del ${fdate(ft)}` : tp.provisional ? `Provisional (tasa del ${fdate(tp.fecha)}): el ${fdate(ft)} se fija sola con la tasa de ese día` : `Tasa BCV del ${fdate(tp.fecha)}, fijada para el pago`}</span></div>`;
+      <span class="sub">${!tp ? `Se toma la tasa BCV de hoy, ${fdate(ft)}` : `Tasa BCV del ${fdate(tp.fecha)}${tp.fecha === ft ? " (hoy, día de pago)" : ""}`}</span></div>`;
 }
 /* ====================== Clientes: último pedido ====================== */
 function clientesResumen() {
@@ -680,9 +680,8 @@ function renderComisiones() {
   if (!tasaManual && document.activeElement !== $("#cTasa")) $("#cTasa").value = tp?.tasa ?? "";
   $("#cTasaInfo").textContent = tasaManual ? "Tasa escrita a mano: pulse «Guardar tasa» para fijarla."
     : !tp ? `Aún no hay tasa BCV para ${monthName(ym)}. Escríbala y pulse «Guardar tasa».`
-    : tp.provisional ? `Provisional: tasa BCV vigente del ${fdate(tp.fecha)}. El ${fdate(ft)} se coloca sola la tasa de ese día.`
-    : tp.fecha === ft ? `Tasa BCV del ${fdate(ft)}, colocada automáticamente.`
-    : `El ${fdate(ft)} no hubo tasa nueva; se usa la vigente del ${fdate(tp.fecha)}.`;
+    : tp.fecha === ft ? `Tasa BCV de hoy, ${fdate(ft)} (día de pago), colocada automáticamente.`
+    : `Hoy, ${fdate(ft)}, aún no hay tasa nueva; se usa la vigente del ${fdate(tp.fecha)}.`;
   if (!S.loaded) return;
   const tasa = num($("#cTasa").value);
 
@@ -751,7 +750,7 @@ $("#cPdf").addEventListener("click", () => {
   });
   if (!resumen.length) return toast(`No hay comisiones de ${monthName(ym)} para descargar.`);
   const kpis = [{ moneda: "USD", items: [{ lbl: "Total cobrado (base)", val: money(totBase, "USD") }, { lbl: `Comisión ${PCT}%`, val: money(totCom, "USD"), cls: "ok" }] },
-    { moneda: "BS", items: [{ lbl: "Comisión total en bolívares", val: sinTasa ? "Falta la tasa BCV" : money(totBs, "BS"), cls: "ok" }, { lbl: `Tasa BCV del ${fdate(fechaTasa(ym))}`, val: tasa ? "Bs. " + nf4.format(tasa) : "—" }] }];
+    { moneda: "BS", items: [{ lbl: "Comisión total en bolívares", val: sinTasa ? "Falta la tasa BCV" : money(totBs, "BS"), cls: "ok" }, { lbl: `Tasa BCV del día de pago (${fdate(fechaTasa(ym))})`, val: tasa ? "Bs. " + nf4.format(tasa) : "—" }] }];
   const html = Documentos.reporteHTML({
     titulo: `Comisiones de vendedores · ${monthName(ym)}`, periodo: `Ventas cobradas hasta el ${fdate(monthFin(ym))} (incluye meses anteriores aún no pagados)`, usuario: S.perfil.nombre, kpis,
     tablas: [{ titulo: "Resumen por vendedor", columnas: [{ t: "Vendedor" }, { t: "Ventas", n: true }, { t: "Base USD", n: true }, { t: `Comisión ${PCT}% USD`, n: true }, { t: "Tasa BCV", n: true }, { t: "Comisión Bs.", n: true }, { t: "Estado" }], filas: resumen, pie: null }, ...detalle],
